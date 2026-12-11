@@ -198,6 +198,28 @@ label.etiqueta { display: block; font-size: 12px; text-transform: uppercase; let
 .pie { text-align: center; padding: 40px 0; font-size: 13px; color: var(--texto-3); }
 .pie a { color: var(--texto-3); }
 
+/* Varias materias */
+.volver { margin-bottom: 16px; }
+.mis-materias { animation: subir 0.5s ease both; }
+.encabezado-lista { margin-bottom: 22px; }
+.encabezado-lista h2 { font-size: 28px; }
+.encabezado-lista p { margin: 6px 0 0; }
+.grid-materias { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.tarjeta-materia {
+  display: flex; align-items: center; gap: 18px; padding: 20px; width: 100%; text-align: left;
+  color: var(--texto); font: inherit; cursor: pointer; transition: transform 0.2s, border-color 0.2s;
+  animation: subir 0.5s ease both;
+}
+.tarjeta-materia:hover, .tarjeta-materia:focus-visible { transform: translateY(-3px); border-color: rgba(70, 232, 255, 0.45); outline: none; }
+.tarjeta-materia .info { flex: 1; min-width: 0; }
+.tarjeta-materia h3 { font-size: 18px; margin-bottom: 2px; }
+.tarjeta-materia .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.tarjeta-materia .flecha { color: var(--texto-3); font-size: 20px; transition: transform 0.2s, color 0.2s; }
+.tarjeta-materia:hover .flecha { transform: translateX(4px); color: var(--cian); }
+.anillo-mini { position: relative; width: 72px; height: 72px; flex: none; }
+.anillo-mini svg { transform: rotate(-90deg); }
+.anillo-mini b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--titulos); font-size: 18px; }
+
 /* ============ VISTA DOCENTE ============ */
 .login { max-width: 400px; margin: 10vh auto 0; padding: 34px; }
 .login h1 { font-size: 26px; margin-bottom: 6px; }

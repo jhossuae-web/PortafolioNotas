@@ -197,25 +197,59 @@
   };
 
   /* ---------- importación de Excel ---------- */
+  const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const claveMateria = (d) => [norm(d.nombre), norm(d.grupo), norm(d.gestion)].join("|");
+
   async function importarArchivos(lista) {
     if (!lista || !lista.length) return;
     cargando($("materias"));
-    let creadas = 0, errores = [];
+    const defs = [], errores = [];
     for (const f of lista) {
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
         for (const nombre of wb.SheetNames) {
           if (/instruc/i.test(nombre)) continue;
           const def = leerHoja(wb.Sheets[nombre], nombre);
-          if (!def) continue;
-          await crearMateria(def);
-          creadas++;
+          if (def) defs.push(def);
         }
       } catch (err) { console.error(err); errores.push(f.name); }
     }
+    if (!defs.length) {
+      await cargarMaterias();
+      return aviso(errores.length ? "No se pudo leer: " + errores.join(", ") : "No encontré listas de alumnos en el archivo", true);
+    }
+    let planes;
+    try {
+      const { data: materias, error } = await sb.from("materias").select("*").order("creado");
+      if (error) throw error;
+      planes = [];
+      const vistas = new Set();
+      for (const d of defs) {
+        const c = claveMateria(d.datos);
+        if (vistas.has(c)) continue; // la misma materia repetida dentro de los archivos
+        vistas.add(c);
+        planes.push(await prepararImportacion(d, materias));
+      }
+    } catch (err) {
+      console.error(err);
+      await cargarMaterias();
+      return aviso("No pude comparar el archivo con lo que ya tienes cargado.", true);
+    }
+    if (planes.every((p) => !p.hayCambios)) {
+      await cargarMaterias();
+      return aviso("No hay nada nuevo: todo lo del archivo ya estaba cargado");
+    }
+    if (!(await confirmarImportacion(planes))) return cargarMaterias();
+    cargando($("materias"));
+    let hechas = 0;
+    const fallidas = [];
+    for (const p of planes) {
+      if (!p.hayCambios) continue;
+      try { await aplicarImportacion(p); hechas++; } catch (err) { console.error(err); fallidas.push(p.def.datos.nombre); }
+    }
     await cargarMaterias();
-    if (errores.length) aviso("No se pudo leer: " + errores.join(", "), true);
-    else aviso(creadas ? `Listo: ${creadas} materia${creadas > 1 ? "s" : ""} importada${creadas > 1 ? "s" : ""}` : "No encontré listas de alumnos en el archivo", !creadas);
+    if (fallidas.length) aviso("No se pudo completar: " + fallidas.join(", ") + ". Vuelve a cargar el archivo para terminar.", true);
+    else aviso(`Listo: ${hechas} materia${hechas > 1 ? "s" : ""} al día. Revisa y publica lo nuevo.`);
   }
 
   function leerHoja(ws, nombreHoja) {
@@ -265,7 +299,8 @@
       if (unidad != null && !unidadesMap.has(unidad)) unidadesMap.set(unidad, momento || "1");
       const ck = tipo + ":" + unidad;
       cuenta[ck] = (cuenta[ck] || 0) + 1;
-      const nombre = tipo === "control" || tipo === "practico" ? `${TIPO_TXT[tipo]} ${cuenta[ck]}` : TIPO_TXT[tipo];
+      const generico = `${TIPO_TXT[tipo]} ${cuenta[ck]}`;
+      const nombre = tipo === "control" || tipo === "practico" ? (sub && sub !== u ? sub : generico) : TIPO_TXT[tipo];
       columnas.push({ c, tipo, unidad, nombre, orden: cuenta[ck] });
     }
 
@@ -310,48 +345,178 @@
   }
 
   async function crearMateria(def) {
-    const { data: mat, error } = await sb.from("materias").insert({
-      nombre: def.datos.nombre, sigla: def.datos.sigla || null, grupo: def.datos.grupo || null,
-      gestion: def.datos.gestion || null, num_unidades: def.unidades.length,
-    }).select().single();
-    if (error) throw error;
-    const unis = await insertar("unidades", def.unidades.map((u) => ({ materia_id: mat.id, numero: u.numero, momento: u.momento, nombre: u.nombre || null })), "id,numero");
-    const idUnidad = new Map(unis.map((u) => [u.numero, u.id]));
-    const alus = def.alumnos.length
-      ? await insertar("alumnos", def.alumnos.map((a) => ({ materia_id: mat.id, registro: a.registro, nombre: a.nombre, correo: a.correo })), "id,registro")
-      : [];
-    const idAlumno = new Map(alus.map((a) => [a.registro, a.id]));
+    return aplicarImportacion(await prepararImportacion(def, []));
+  }
 
-    // actividades: controles y prácticos solo si tienen notas; validación por unidad y exámenes siempre
+  // Empareja cada columna del Excel con una actividad que ya existe, o decide crearla
+  function planActividades(def, ex) {
+    const idU = new Map(ex.unidades.map((u) => [u.numero, u.id]));
     const conNotas = new Set();
     def.alumnos.forEach((a) => Object.keys(a.notas).forEach((c) => conNotas.add(+c)));
-    const filas = [], origen = [];
-    const agregar = (fila, col) => { filas.push({ materia_id: mat.id, ...fila }); origen.push(col); };
+    const usadas = new Set();
+    const porCol = new Map();
+    const nuevas = [];
+    const de = (uid, tipo) => ex.acts.filter((a) => a.unidad_id === uid && a.tipo === tipo).sort((a, b) => a.orden - b.orden);
+    const crear = (col, datos) => { const n = { nueva: true, ...datos }; nuevas.push(n); if (col) porCol.set(col.c, n); };
     def.unidades.forEach((u) => {
-      const uid = idUnidad.get(u.numero);
+      const uid = idU.get(u.numero) || null;
       const cols = def.columnas.filter((c) => c.unidad === u.numero);
       ["control", "practico"].forEach((t) => {
-        let n = 0;
-        cols.filter((c) => c.tipo === t && conNotas.has(c.c)).forEach((c) => { n++; agregar({ unidad_id: uid, tipo: t, nombre: `${TIPO_TXT[t]} ${n}`, orden: n }, c); });
+        const lista = uid ? de(uid, t) : [];
+        cols.filter((c) => c.tipo === t && conNotas.has(c.c)).forEach((col) => {
+          const a = lista.find((x) => !usadas.has(x.id) && norm(x.nombre) === norm(col.nombre))
+            || lista.find((x) => !usadas.has(x.id) && x.orden === col.orden);
+          if (a) { usadas.add(a.id); porCol.set(col.c, a); }
+          else crear(col, { unidadNumero: u.numero, tipo: t, nombre: col.nombre, orden: col.orden });
+        });
       });
-      const v = cols.find((c) => c.tipo === "validacion");
-      agregar({ unidad_id: uid, tipo: "validacion", nombre: "Validación", orden: 1 }, v || null);
+      const colV = cols.find((c) => c.tipo === "validacion");
+      const v = uid ? de(uid, "validacion")[0] : null;
+      if (v) { if (colV) porCol.set(colV.c, v); }
+      else crear(colV, { unidadNumero: u.numero, tipo: "validacion", nombre: "Validación", orden: 1 });
     });
     ["parcial1", "parcial2", "final"].forEach((t) => {
-      agregar({ unidad_id: null, tipo: t, nombre: TIPO_TXT[t], orden: 1 }, def.columnas.find((c) => c.tipo === t) || null);
+      const col = def.columnas.find((c) => c.tipo === t);
+      const e = ex.acts.find((a) => a.tipo === t);
+      if (e) { if (col) porCol.set(col.c, e); }
+      else crear(col, { unidadNumero: null, tipo: t, nombre: TIPO_TXT[t], orden: 1 });
     });
-    const acts = await insertar("actividades", filas, "id");
+    return { porCol, nuevas };
+  }
+
+  // Compara el Excel con lo que ya hay en la base y arma el plan, sin escribir nada
+  async function prepararImportacion(def, materias) {
+    const coinciden = materias.filter((m) => claveMateria(m) === claveMateria(def.datos));
+    const mat = coinciden[0] || null;
+    const ex = { unidades: [], alumnos: [], acts: [], notas: new Map() };
+    if (mat) {
+      const id = mat.id;
+      [ex.unidades, ex.alumnos, ex.acts] = await Promise.all([
+        todo(() => sb.from("unidades").select("*").eq("materia_id", id).order("numero")),
+        todo(() => sb.from("alumnos").select("*").eq("materia_id", id).order("registro")),
+        todo(() => sb.from("actividades").select("*").eq("materia_id", id).order("creado")),
+      ]);
+      if (ex.acts.length) {
+        const ns = await todo(() => sb.from("notas").select("actividad_id,alumno_id,valor").in("actividad_id", ex.acts.map((a) => a.id)).order("actividad_id").order("alumno_id"));
+        ns.forEach((n) => ex.notas.set(k(n.actividad_id, n.alumno_id), n.valor == null ? null : Number(n.valor)));
+      }
+    }
+    const aluEx = new Map(ex.alumnos.map((a) => [a.registro, a]));
+    const numerosEx = new Set(ex.unidades.map((u) => u.numero));
+    const unidadesNuevas = def.unidades.filter((u) => !numerosEx.has(u.numero));
+    const alumnosNuevos = def.alumnos.filter((a) => !aluEx.has(a.registro));
+    const alumnosCambiados = def.alumnos.filter((a) => {
+      const e = aluEx.get(a.registro);
+      return e && ((a.nombre && a.nombre !== a.registro && a.nombre !== e.nombre) || (a.correo && a.correo !== (e.correo || "")));
+    });
+    const { porCol, nuevas } = planActividades(def, ex);
     const notas = [];
-    acts.forEach((act, i) => {
-      const col = origen[i];
-      if (!col) return;
-      def.alumnos.forEach((a) => {
-        const v = a.notas[col.c];
-        if (v != null && idAlumno.has(a.registro)) notas.push({ actividad_id: act.id, alumno_id: idAlumno.get(a.registro), valor: v });
+    let nuevasN = 0, cambiadas = 0, iguales = 0;
+    def.alumnos.forEach((a) => {
+      const e = aluEx.get(a.registro);
+      Object.entries(a.notas).forEach(([c, valor]) => {
+        const act = porCol.get(+c);
+        if (!act) return;
+        const previo = e && !act.nueva ? ex.notas.get(k(act.id, e.id)) ?? null : null;
+        if (previo === valor) return void iguales++;
+        previo == null ? nuevasN++ : cambiadas++;
+        notas.push({ c: +c, registro: a.registro, valor });
       });
     });
-    if (notas.length) await insertar("notas", notas, "actividad_id");
+    const cuentas = {
+      alumnosNuevos: alumnosNuevos.length, alumnosCambiados: alumnosCambiados.length, unidadesNuevas: unidadesNuevas.length,
+      actividadesNuevas: nuevas.length, notasNuevas: nuevasN, notasCambiadas: cambiadas, notasIguales: iguales,
+    };
+    const hayCambios = !mat || Object.entries(cuentas).some(([c, v]) => c !== "notasIguales" && v > 0);
+    return { def, mat, copias: coinciden.length, ex, aluEx, unidadesNuevas, alumnosNuevos, alumnosCambiados, porCol, nuevas, notas, cuentas, hayCambios };
+  }
+
+  // Aplica el plan: crea la materia si no existe, y si existe solo agrega y actualiza
+  async function aplicarImportacion(p) {
+    const { def } = p;
+    let mat = p.mat;
+    const totalUnidades = p.ex.unidades.length + p.unidadesNuevas.length;
+    if (!mat) {
+      const { data, error } = await sb.from("materias").insert({
+        nombre: def.datos.nombre, sigla: def.datos.sigla || null, grupo: def.datos.grupo || null,
+        gestion: def.datos.gestion || null, num_unidades: totalUnidades,
+      }).select().single();
+      if (error) throw error;
+      mat = data;
+    } else {
+      const cambios = {};
+      if (def.datos.sigla && def.datos.sigla !== (mat.sigla || "")) cambios.sigla = def.datos.sigla;
+      if (totalUnidades !== mat.num_unidades) cambios.num_unidades = totalUnidades;
+      if (Object.keys(cambios).length) {
+        const { error } = await sb.from("materias").update(cambios).eq("id", mat.id);
+        if (error) throw error;
+      }
+    }
+    const idUnidad = new Map(p.ex.unidades.map((u) => [u.numero, u.id]));
+    if (p.unidadesNuevas.length) {
+      const nu = await insertar("unidades", p.unidadesNuevas.map((u) => ({ materia_id: mat.id, numero: u.numero, momento: u.momento, nombre: u.nombre || null })), "id,numero");
+      nu.forEach((u) => idUnidad.set(u.numero, u.id));
+    }
+    const idAlumno = new Map(p.ex.alumnos.map((a) => [a.registro, a.id]));
+    if (p.alumnosNuevos.length) {
+      const na = await insertar("alumnos", p.alumnosNuevos.map((a) => ({ materia_id: mat.id, registro: a.registro, nombre: a.nombre, correo: a.correo })), "id,registro");
+      na.forEach((a) => idAlumno.set(a.registro, a.id));
+    }
+    for (const a of p.alumnosCambiados) {
+      const e = p.aluEx.get(a.registro);
+      const cambios = {};
+      if (a.nombre && a.nombre !== a.registro && a.nombre !== e.nombre) cambios.nombre = a.nombre;
+      if (a.correo && a.correo !== (e.correo || "")) cambios.correo = a.correo;
+      const { error } = await sb.from("alumnos").update(cambios).eq("id", e.id);
+      if (error) throw error;
+    }
+    if (p.nuevas.length) {
+      const creadas = await insertar("actividades", p.nuevas.map((n) => ({
+        materia_id: mat.id, unidad_id: n.unidadNumero == null ? null : idUnidad.get(n.unidadNumero), tipo: n.tipo, nombre: n.nombre, orden: n.orden,
+      })), "id");
+      creadas.forEach((c, i) => { p.nuevas[i].id = c.id; });
+    }
+    const ahora = new Date().toISOString();
+    const filas = p.notas.map((n) => ({ actividad_id: p.porCol.get(n.c).id, alumno_id: idAlumno.get(n.registro), valor: n.valor, actualizado: ahora }));
+    for (let i = 0; i < filas.length; i += 500) {
+      const { error } = await sb.from("notas").upsert(filas.slice(i, i + 500), { onConflict: "actividad_id,alumno_id" });
+      if (error) throw error;
+    }
     return mat.id;
+  }
+
+  function confirmarImportacion(planes) {
+    return new Promise((resolve) => {
+      const n = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
+      const items = planes.map((p) => {
+        const d = p.def.datos, c = p.cuentas;
+        const sub = [d.grupo && "Grupo " + d.grupo, d.gestion].filter(Boolean).join(" · ");
+        const lineas = [];
+        if (!p.mat) {
+          lineas.push(`${n(p.def.alumnos.length, "alumno", "alumnos")} y ${n(p.notas.length, "nota", "notas")}`);
+        } else {
+          if (c.alumnosNuevos) lineas.push(n(c.alumnosNuevos, "alumno nuevo", "alumnos nuevos"));
+          if (c.alumnosCambiados) lineas.push(n(c.alumnosCambiados, "alumno con datos corregidos", "alumnos con datos corregidos"));
+          if (c.unidadesNuevas) lineas.push(n(c.unidadesNuevas, "unidad nueva", "unidades nuevas"));
+          if (c.actividadesNuevas) lineas.push(n(c.actividadesNuevas, "actividad nueva", "actividades nuevas"));
+          if (c.notasNuevas) lineas.push(n(c.notasNuevas, "nota nueva", "notas nuevas"));
+          if (c.notasCambiadas) lineas.push(n(c.notasCambiadas, "nota modificada", "notas modificadas"));
+          if (!lineas.length) lineas.push("Sin cambios");
+        }
+        const aviso2 = p.copias > 1 ? `<div style="color:var(--ambar);font-size:12px;margin-top:6px">Tienes ${p.copias} copias de esta materia. Se actualiza la más antigua; elimina las otras cuando quieras.</div>` : "";
+        return `<div style="margin-bottom:16px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(d.nombre)}</b>
+          <span class="chip ${p.mat ? "violeta" : "cian"}">${p.mat ? "Ya existe, se actualiza" : "Materia nueva"}</span></div>
+          <div class="muted" style="font-size:13px">${esc(sub)}</div>
+          <ul style="margin:6px 0 0;padding-left:18px;color:var(--texto-2);font-size:13px">${lineas.map((l) => `<li>${l}</li>`).join("")}</ul>${aviso2}</div>`;
+      }).join("");
+      const m = modal(`<h3>Revisa antes de cargar</h3>${items}
+        <p class="tenue" style="font-size:12px;margin:4px 0 0">No se borra nada. Lo nuevo queda oculto hasta que lo publiques; las actividades ya publicadas muestran los cambios a los alumnos al instante.</p>
+        <div class="fila-botones"><button class="boton" data-no>Cancelar</button><button class="boton primario" data-si>Cargar</button></div>`);
+      m.el.querySelector("[data-no]").onclick = () => { m.cerrar(); resolve(false); };
+      m.el.querySelector("[data-si]").onclick = () => { m.cerrar(); resolve(true); };
+      setTimeout(() => m.el.querySelector("[data-si]").focus(), 30);
+      new MutationObserver((_, obs) => { if (!document.body.contains(m.el)) { obs.disconnect(); resolve(false); } }).observe(document.body, { childList: true });
+    });
   }
 
   /* ---------- una materia ---------- */
@@ -371,7 +536,7 @@
       S.acts = acts;
       S.notas = new Map();
       if (acts.length) {
-        const notas = await todo(() => sb.from("notas").select("actividad_id,alumno_id,valor").in("actividad_id", acts.map((a) => a.id)));
+        const notas = await todo(() => sb.from("notas").select("actividad_id,alumno_id,valor").in("actividad_id", acts.map((a) => a.id)).order("actividad_id").order("alumno_id"));
         notas.forEach((n) => S.notas.set(k(n.actividad_id, n.alumno_id), n.valor == null ? null : Number(n.valor)));
       }
       pintarMateria();
