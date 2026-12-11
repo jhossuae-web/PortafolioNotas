@@ -1,0 +1,16 @@
+{
+  "name": "Portafolio de notas",
+  "short_name": "Mis notas",
+  "description": "Consulta tus notas por materia en tiempo real",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#05060d",
+  "theme_color": "#05060d",
+  "lang": "es",
+  "icons": [
+    { "src": "iconos/icono192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "iconos/icono512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "iconos/icono512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

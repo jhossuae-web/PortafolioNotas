@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Panel docente</title>
+  <meta name="theme-color" content="#05060d">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="iconos/icono192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <div class="orbes"><span></span><span></span><span></span></div>
+
+  <div class="contenedor" style="width:min(1500px, 100% - 32px)">
+    <header class="barra">
+      <a class="marca" href="docente.html" style="color:inherit;text-decoration:none"><div class="logo">N</div>Panel docente</a>
+      <div class="herramientas oculto" id="sesion" style="margin:0">
+        <span class="chip" id="correoDocente"></span>
+        <button class="boton chico" id="salir">Salir</button>
+      </div>
+    </header>
+
+    <!-- Ingreso -->
+    <section id="vistaLogin" class="oculto">
+      <form class="login vidrio" id="formLogin">
+        <h1>Hola de nuevo</h1>
+        <p class="muted">Entra para cargar y publicar las notas de tus materias.</p>
+        <div class="grupo"><label class="etiqueta" for="email">Correo</label>
+          <input class="campo" id="email" type="email" autocomplete="username" required></div>
+        <div class="grupo"><label class="etiqueta" for="clave">Contraseña</label>
+          <input class="campo" id="clave" type="password" autocomplete="current-password" required></div>
+        <button class="boton primario" style="width:100%;margin-top:8px" type="submit" id="botonEntrar">Entrar</button>
+      </form>
+    </section>
+
+    <!-- Lista de materias -->
+    <section id="vistaMaterias" class="oculto">
+      <div class="titulo-materia"><h2>Tus materias</h2><span class="espacio" style="flex:1"></span>
+        <button class="boton chico" id="copiarEnlace">Copiar enlace para alumnos</button>
+        <button class="boton chico" id="nuevaMateria">Nueva materia</button>
+        <button class="boton chico primario" id="importar">Importar Excel</button>
+      </div>
+      <div class="materias-grid" id="materias"></div>
+    </section>
+
+    <!-- Una materia -->
+    <section id="vistaMateria" class="oculto">
+      <div class="titulo-materia">
+        <button class="boton chico" id="volver">← Materias</button>
+        <h2 id="tituloMateria"></h2>
+        <span class="chip" id="infoMateria"></span>
+      </div>
+      <div class="herramientas">
+        <button class="boton primario" id="abrirCarga">Carga rápida</button>
+        <button class="boton" id="publicarTodo">Publicar todo lo cargado</button>
+        <button class="boton" id="agregarAlumno">Agregar alumno</button>
+        <span class="espacio"></span>
+        <button class="boton" id="exportar">Exportar Excel</button>
+        <button class="boton peligro" id="eliminarMateria">Eliminar materia</button>
+      </div>
+      <div class="tabla-caja vidrio" id="tablaCaja"></div>
+      <p class="tenue" style="font-size:12px;margin-top:10px">
+        Haz clic en una unidad para plegarla o desplegarla, y en una actividad para renombrarla, publicarla o eliminarla.
+        En la tabla, Enter guarda y baja al siguiente alumno. Las actividades con ○ aún no las ven los alumnos.
+      </p>
+    </section>
+  </div>
+
+  <input type="file" id="archivo" accept=".xlsx,.xls" multiple hidden>
+  <div class="aviso" id="aviso"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/calculo.js"></script>
+  <script src="js/docente.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  </script>
+</body>
+</html>

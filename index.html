@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mis notas</title>
+  <meta name="description" content="Consulta tus notas por materia en tiempo real">
+  <meta name="theme-color" content="#05060d">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="iconos/icono192.png">
+  <link rel="apple-touch-icon" href="iconos/icono192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <div class="orbes"><span></span><span></span><span></span></div>
+
+  <div class="contenedor">
+    <header class="barra">
+      <div class="marca"><div class="logo">N</div>Portafolio de notas</div>
+      <span class="chip oculto" id="enVivo"><span class="punto-vivo"></span><span id="actualizado">En vivo</span></span>
+    </header>
+
+    <section class="hero" id="hero">
+      <h1>Tus notas,<br><span class="brillo">en tiempo real</span></h1>
+      <p>Ingresa tu número de registro de la NUR para ver tus notas de cada materia, unidad por unidad.</p>
+      <form class="buscador vidrio" id="formRegistro" autocomplete="off">
+        <input class="campo" id="registro" inputmode="numeric" placeholder="Número de registro" aria-label="Número de registro" required>
+        <button class="boton primario" type="submit">Ver mis notas</button>
+      </form>
+    </section>
+
+    <main id="resultado"></main>
+
+    <footer class="pie">
+      <a href="#" id="cambiarRegistro" class="oculto">Consultar otro registro</a>
+      <span id="separador" class="oculto"> · </span>
+      <a href="docente.html">Acceso docente</a>
+    </footer>
+  </div>
+
+  <div class="aviso" id="aviso"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/calculo.js"></script>
+  <script src="js/alumno.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  </script>
+</body>
+</html>
