@@ -173,26 +173,46 @@
 
     const momentos = ["1", "2", "F"].map((k) => {
       const mo = res.momentos[k];
-      const comps = mo.componentes.map((c) => `<div class="comp"><div class="linea"><span>${c.etiqueta}</span>
-        <b>${c.valor == null ? '<span class="tenue">Pendiente</span>' : `${N(c.valor)} <span class="tenue">/ ${c.max}</span>`}</b></div>${barra(c.valor, c.max)}</div>`).join("");
+      const comps = mo.componentes.map((c) => {
+        const desglose = c.unidades && c.unidades.length
+          ? `<div class="desglose">${c.unidades.map((u) => `<div><span>Unidad ${u.numero}</span>
+              <b>${u.valor == null ? '<span class="tenue">Pendiente</span>' : `${N(u.valor)} <span class="tenue">/ 10</span>`}</b></div>`).join("")}</div>`
+          : "";
+        return `<div class="comp ${desglose ? "con-desglose" : ""}"><div class="linea"><span>${c.etiqueta}</span>
+          <b>${c.valor == null ? '<span class="tenue">Pendiente</span>' : `${N(c.valor)} <span class="tenue">/ ${c.max}</span>`}</b></div>${barra(c.valor, c.max)}${desglose}</div>`;
+      }).join("");
+      const aclara = k === "2" ? '<p class="mini">Incluye también las unidades del Momento Final.</p>' : "";
       return `<div class="momento vidrio"><div class="titulo"><h3>${MOMENTO[k]}</h3>
-        <b>${N(mo.total, "0")} <small>/ ${mo.max}</small></b></div>${comps}</div>`;
+        <b>${N(mo.total, "0")} <small>/ ${mo.max}</small></b></div>${comps}${aclara}</div>`;
     }).join("");
 
     const unidades = res.unidades.map((r) => {
       const u = r.unidad;
       const clave = `${m.id}:${u.id}`;
-      const detalle = acts.filter((a) => a.unidad_id === u.id)
+      const lista = (tipo) => acts.filter((a) => a.unidad_id === u.id && a.tipo === tipo)
         .sort((a, b) => orden(a) - orden(b))
         .map((a) => `<div><span>${esc(a.nombre)}</span><b>${a.valor == null ? '<span class="tenue">Pendiente</span>' : N(Number(a.valor))}</b></div>`).join("");
+      const bloque = (titulo, ap, nota, tipo) => {
+        const det = lista(tipo);
+        return `<div class="bloque">
+          <div class="bloque-cab"><h4>${titulo}</h4><div class="bloque-nota">${nota == null ? '<span class="tenue">Pendiente</span>' : `${N(nota)} <small>de 100</small>`}</div></div>
+          <div class="dos">
+            <div class="dato"><small>En plataforma</small>
+              <b>${ap.plat == null ? '<span class="tenue">Pendiente</span>' : `${N(ap.plat)} <i>de 30</i>`}</b>
+              <em>${ap.prom == null ? "Sin notas aún" : `${N(ap.prom)} × 30% = ${N(ap.plat)}`}</em></div>
+            <div class="dato validado"><small>Validado</small>
+              <b>${ap.val == null ? '<span class="tenue">Pendiente</span>' : `${N(ap.val)} <i>de 70</i>`}</b>
+              <em>${r.V == null ? "Sin validación aún" : `${N(r.V)} × 70% = ${N(ap.val)}`}</em></div>
+          </div>
+          <div class="detalle">${det || '<div><span class="tenue">Aún no hay actividades publicadas</span></div>'}</div>
+        </div>`;
+      };
       return `<div class="unidad vidrio ${abiertas.has(clave) ? "abierta" : ""}" data-clave="${clave}">
         <div class="cab"><span class="num">Unidad ${u.numero}</span><span class="chip ${u.momento === "1" ? "cian" : u.momento === "2" ? "violeta" : "lima"}">${u.momento === "F" ? "Final" : "M" + u.momento}</span></div>
         <div class="nombre">${esc(u.nombre || "")}</div>
-        <div class="dos">
-          <div class="dato"><small>En plataforma</small><b>${N(r.plat)}</b></div>
-          <div class="dato validado"><small>Validado</small><b>${N(r.validado)}</b></div>
-        </div>
-        <div class="detalle">${detalle || '<div><span class="tenue">Aún no hay actividades publicadas</span></div>'}</div>
+        ${bloque("Controles de lectura", r.aporteC, r.vc, "control")}
+        ${bloque("Trabajos prácticos", r.aporteP, r.vp, "practico")}
+        <div class="toque">Toca para ver las actividades</div>
       </div>`;
     }).join("");
 
@@ -211,8 +231,9 @@
       <div class="unidades">${unidades || '<p class="tenue">Sin unidades todavía.</p>'}</div>
       <div class="seccion-titulo" style="margin-top:26px">Exámenes</div>
       <div class="examenes">${examen("Parcial 1", res.parcial1)}${examen("Parcial 2", res.parcial2)}${examen("Examen final", res.final)}</div>
-      <p class="nota-al-pie">Cada unidad se valida así: 30% lo que presentaste en plataforma y 70% el control de validación.
-        Los puntos de controles y prácticos son el promedio de tus unidades validadas, por eso pueden variar a medida que avanzan las unidades.</p>
+      <p class="nota-al-pie"><b>En plataforma</b> es el promedio de lo que entregaste en el aula virtual y pesa 30% de la nota de la unidad.
+        <b>Validado</b> es tu nota del control de validación y pesa 70%. Esto se calcula por separado para controles de lectura y para trabajos prácticos.
+        Cada bloque del momento es el promedio de tus unidades ya validadas, por eso puede variar a medida que avanzan las unidades.</p>
     </section>`;
   }
 

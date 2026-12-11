@@ -24,7 +24,13 @@ const Calculo = (() => {
     const plat = prom([ctrl, prac].filter((v) => v != null));
     const vc = V == null ? null : PLAT * (ctrl ?? 0) + VALID * V;
     const vp = V == null ? null : PLAT * (prac ?? 0) + VALID * V;
-    return { unidad: u, ctrl, prac, plat, V, vc, vp, validado: V == null ? null : (vc + vp) / 2 };
+    // Aporte de cada parte a la nota de la unidad: 30% plataforma, 70% validación
+    const aporte = (prom) => ({
+      prom,
+      plat: prom == null && V == null ? null : PLAT * (prom ?? 0),
+      val: V == null ? null : VALID * V,
+    });
+    return { unidad: u, ctrl, prac, plat, V, vc, vp, validado: V == null ? null : (vc + vp) / 2, aporteC: aporte(ctrl), aporteP: aporte(prac) };
   }
 
   function resumen(unidades, acts, valor) {
@@ -40,12 +46,16 @@ const Calculo = (() => {
     const p1 = examen("parcial1");
     const p2 = examen("parcial2");
     const fin = examen("final");
+    // Aporte de cada unidad al bloque, sobre 10 (su nota sobre 100 dividida entre 10).
+    // Las unidades sin validación aparecen con valor null (pendientes).
+    const porUnidad = (momentos, k) =>
+      us.filter((r) => momentos.includes(r.unidad.momento)).map((r) => ({ numero: r.unidad.numero, valor: r.V == null ? null : r2(r[k] / 10) }));
     const componentes = [
-      { clave: "m1c", momento: "1", etiqueta: "Controles de lectura", max: 10, valor: pond(m1, "vc", 10) },
-      { clave: "m1p", momento: "1", etiqueta: "Trabajos prácticos", max: 10, valor: pond(m1, "vp", 10) },
+      { clave: "m1c", momento: "1", etiqueta: "Controles de lectura", max: 10, valor: pond(m1, "vc", 10), unidades: porUnidad(["1"], "vc") },
+      { clave: "m1p", momento: "1", etiqueta: "Trabajos prácticos", max: 10, valor: pond(m1, "vp", 10), unidades: porUnidad(["1"], "vp") },
       { clave: "m1x", momento: "1", etiqueta: "Examen parcial", max: 15, valor: p1 == null ? null : r2((p1 * 15) / 100) },
-      { clave: "m2c", momento: "2", etiqueta: "Controles de lectura", max: 10, valor: pond(m2, "vc", 10) },
-      { clave: "m2p", momento: "2", etiqueta: "Trabajos prácticos", max: 10, valor: pond(m2, "vp", 10) },
+      { clave: "m2c", momento: "2", etiqueta: "Controles de lectura", max: 10, valor: pond(m2, "vc", 10), unidades: porUnidad(["2", "F"], "vc") },
+      { clave: "m2p", momento: "2", etiqueta: "Trabajos prácticos", max: 10, valor: pond(m2, "vp", 10), unidades: porUnidad(["2", "F"], "vp") },
       { clave: "m2x", momento: "2", etiqueta: "Examen parcial", max: 15, valor: p2 == null ? null : r2((p2 * 15) / 100) },
       { clave: "fx", momento: "F", etiqueta: "Examen final", max: 30, valor: fin == null ? null : r2((fin * 30) / 100) },
     ];
