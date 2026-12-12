@@ -58,6 +58,7 @@
       <div class="herramientas">
         <button class="boton primario" id="abrirCarga">Carga rápida</button>
         <button class="boton" id="publicarTodo">Publicar todo lo cargado</button>
+        <button class="boton" id="resumenCurso">Resumen del curso</button>
         <button class="boton" id="agregarAlumno">Agregar alumno</button>
         <span class="espacio"></span>
         <button class="boton" id="exportar">Exportar Excel</button>
@@ -68,6 +69,18 @@
         Haz clic en una unidad para plegarla o desplegarla, y en una actividad para renombrarla, publicarla o eliminarla.
         En la tabla, Enter guarda y baja al siguiente alumno. Las actividades con ○ aún no las ven los alumnos.
       </p>
+    </section>
+
+    <!-- Resumen del curso -->
+    <section id="vistaResumen" class="oculto">
+      <div class="titulo-materia">
+        <button class="boton chico" id="volverTabla">← Tabla de notas</button>
+        <h2 id="tituloResumen"></h2>
+        <span class="chip" id="infoResumen"></span>
+        <span style="flex:1"></span>
+        <button class="boton chico" id="actualizarMedallas">Actualizar medallas</button>
+      </div>
+      <div id="resumenCuerpo"></div>
     </section>
   </div>
 

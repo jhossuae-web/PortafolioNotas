@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que abra rápido e instalable.
 // Siempre intenta la red primero, así nunca muestra una versión vieja si hay internet.
-const CACHE = "notas-v1";
-const BASE = ["./", "index.html", "docente.html", "css/estilos.css", "js/config.js", "js/calculo.js", "js/alumno.js", "js/docente.js", "manifest.webmanifest", "iconos/icono192.png"];
+const CACHE = "notas-v2";
+const BASE = ["./", "index.html", "docente.html", "css/estilos.css", "js/config.js", "js/calculo.js", "js/insignias.js", "js/alumno.js", "js/docente.js", "manifest.webmanifest", "iconos/icono192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

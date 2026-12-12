@@ -42,6 +42,10 @@
       mostrarBuscador(true);
       return;
     }
+    if (!silencioso) {
+      // Contador interno de visitas: si la función aún no existe en Supabase, se ignora sin avisar
+      try { Promise.resolve(sb.rpc("registrar_visita", { p_registro: registro })).then(() => {}, () => {}); } catch (e) {}
+    }
     registroActual = registro;
     guardar("registro", registro);
     ultimaActualizacion = new Date();
@@ -170,6 +174,10 @@
     const { acts, res } = calcular(item);
     const m = item.materia;
     const quedan = 100 - res.evaluado;
+    const puesto = item.puesto >= 1 && item.puesto <= 3 ? item.puesto : null;
+    const pillPuesto = puesto
+      ? `<div class="puesto puesto${puesto}">${Insignias.mini(puesto)}<span>Puesto <b>#${puesto}</b> del curso</span></div>` : "";
+    const insignias = Insignias.html(Insignias.evaluar({ res, acts, puesto }));
 
     const momentos = ["1", "2", "F"].map((k) => {
       const mo = res.momentos[k];
@@ -223,11 +231,12 @@
         <div class="muted">${esc(item.alumno)}${m.grupo ? " · Grupo " + esc(m.grupo) : ""}${m.gestion ? " · " + esc(m.gestion) : ""}</div></div>
         ${m.sigla ? `<span class="chip">${esc(m.sigla)}</span>` : ""}</div>
       <div class="resumen">
-        <div class="anillo-caja vidrio">${anillo(res.total)}
+        <div class="anillo-caja vidrio">${anillo(res.total)}${pillPuesto}
           <p>Llevas <b>${N(res.total ?? 0)}</b> de <b>${res.evaluado}</b> pts evaluados.${quedan > 0 ? `<br>Aún quedan ${quedan} pts por sumar.` : ""}</p></div>
         <div class="momentos">${momentos}</div>
       </div>
-      <div class="seccion-titulo">Unidades</div>
+      ${insignias}
+      <div class="seccion-titulo" style="margin-top:26px">Unidades</div>
       <div class="unidades">${unidades || '<p class="tenue">Sin unidades todavía.</p>'}</div>
       <div class="seccion-titulo" style="margin-top:26px">Exámenes</div>
       <div class="examenes">${examen("Parcial 1", res.parcial1)}${examen("Parcial 2", res.parcial2)}${examen("Examen final", res.final)}</div>

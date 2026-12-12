@@ -22,7 +22,7 @@
   }
 
   function mostrar(vista) {
-    ["vistaLogin", "vistaMaterias", "vistaMateria"].forEach((v) => $(v).classList.toggle("oculto", v !== vista));
+    ["vistaLogin", "vistaMaterias", "vistaMateria", "vistaResumen"].forEach((v) => $(v).classList.toggle("oculto", v !== vista));
   }
 
   function modal(html) {
@@ -540,6 +540,7 @@
         notas.forEach((n) => S.notas.set(k(n.actividad_id, n.alumno_id), n.valor == null ? null : Number(n.valor)));
       }
       pintarMateria();
+      actualizarPuestos();
     } catch (err) {
       console.error(err);
       aviso("No se pudo abrir la materia.", true);
@@ -673,6 +674,7 @@
       aviso("No se guardó la nota. Revisa tu conexión.", true);
       return false;
     }
+    if (S.acts.find((a) => a.id === actId)?.publicada) programarPuestos();
     return true;
   }
 
@@ -776,6 +778,7 @@
     const { error } = await sb.from("actividades").update({ publicada: estado }).in("id", ids);
     if (error) return aviso("No se pudo actualizar la publicación.", true);
     S.acts.forEach((a) => { if (ids.includes(a.id)) a.publicada = estado; });
+    await actualizarPuestos();
     if (!$("vistaMateria").classList.contains("oculto")) pintarMateria();
     aviso(estado ? (ids.length > 1 ? `${ids.length} actividades publicadas` : "Publicada: los alumnos ya la ven") : "Actividad oculta");
   }
@@ -836,6 +839,155 @@
     Object.assign(a, { registro: r.registro, nombre: r.nombre, correo: r.correo || null });
     pintarMateria();
   }
+
+
+  /* ---------- medallas del Top 3 ---------- */
+  // Se calcula aquí, con la misma fórmula de siempre y solo con lo publicado, y se guarda el puesto de cada alumno.
+  async function actualizarPuestos() {
+    if (!S.materia || S.sinPuesto) return null;
+    const mapa = Calculo.ranking(S.alumnos, S.unidades, S.acts, valorDe);
+    const grupos = new Map();
+    S.alumnos.forEach((a) => {
+      const nuevo = mapa.get(a.id) ?? null;
+      if ((a.puesto ?? null) === nuevo) return;
+      if (!grupos.has(nuevo)) grupos.set(nuevo, []);
+      grupos.get(nuevo).push(a.id);
+    });
+    for (const [puesto, ids] of grupos) {
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await sb.from("alumnos").update({ puesto }).in("id", ids.slice(i, i + 100));
+        if (error) {
+          console.error(error);
+          if (/puesto/i.test(error.message || "")) S.sinPuesto = true;
+          return null;
+        }
+      }
+    }
+    S.alumnos.forEach((a) => { a.puesto = mapa.get(a.id) ?? null; });
+    return mapa;
+  }
+
+  let tPuestos = null;
+  function programarPuestos() {
+    clearTimeout(tPuestos);
+    tPuestos = setTimeout(() => actualizarPuestos(), 4000);
+  }
+
+  /* ---------- resumen del curso ---------- */
+  const pct = (x) => (x == null ? "·" : N(x) + "%");
+  const prom = (arr) => (arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : null);
+  const diaClave = (t) => { const d = new Date(t); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
+
+  async function abrirResumen() {
+    mostrar("vistaResumen");
+    $("tituloResumen").textContent = "Resumen del curso";
+    $("infoResumen").textContent = [S.materia.nombre, S.materia.grupo && "Grupo " + S.materia.grupo, S.materia.gestion].filter(Boolean).join(" · ");
+    cargando($("resumenCuerpo"));
+    let visitas = null, errorVisitas = null;
+    try {
+      visitas = await todo(() => sb.from("visitas").select("registro,creado").eq("materia_id", S.materia.id).order("creado"));
+    } catch (e) { console.error(e); errorVisitas = e; }
+    S.ultimasVisitas = visitas; S.ultimoErrorVisitas = errorVisitas;
+    pintarResumen(visitas, errorVisitas);
+  }
+
+  function pintarResumen(visitas, errorVisitas) {
+    const pubs = S.acts.filter((a) => a.publicada);
+    const filas = S.alumnos.map((al) => { const r = Calculo.resumen(S.unidades, pubs, valorDe(al.id)); return { al, r, rend: Calculo.rendimiento(r) }; });
+    const conDatos = filas.filter((f) => f.rend != null);
+    const evaluado = filas.reduce((m, f) => Math.max(m, f.r.evaluado), 0);
+    const riesgo = conDatos.filter((f) => f.rend < Calculo.NOTA_APROBACION).sort((a, b) => a.rend - b.rend);
+    const bins = [0, 0, 0, 0, 0];
+    conDatos.forEach((f) => { bins[Math.min(4, Math.floor(f.rend / 20))]++; });
+    const maxBin = Math.max(1, ...bins);
+    const mapa = Calculo.ranking(S.alumnos, S.unidades, S.acts, valorDe);
+    const podio = filas.filter((f) => mapa.get(f.al.id)).sort((a, b) => mapa.get(a.al.id) - mapa.get(b.al.id) || b.r.total - a.r.total);
+
+    const metricas = `<div class="metricas">
+      <div class="metrica vidrio"><small>Alumnos</small><b>${S.alumnos.length}</b></div>
+      <div class="metrica vidrio"><small>Rendimiento promedio</small><b>${pct(prom(conDatos.map((f) => f.rend)))}</b><em>lo ganado sobre lo ya evaluado</em></div>
+      <div class="metrica vidrio"><small>Puntos ya evaluados</small><b>${N(evaluado)} <span class="tenue">/ 100</span></b></div>
+      <div class="metrica vidrio ${riesgo.length ? "alerta" : ""}"><small>En riesgo</small><b>${riesgo.length}</b><em>bajo ${Calculo.NOTA_APROBACION}% de rendimiento</em></div>
+      <div class="metrica vidrio"><small>Actividades publicadas</small><b>${pubs.length} <span class="tenue">/ ${S.acts.length}</span></b></div>
+    </div>`;
+
+    const histograma = `<div class="res-caja vidrio"><h3>Cómo va el curso</h3><p class="muted">Alumnos según su rendimiento.</p>
+      <div class="hist">${bins.map((n, i) => `<div class="hist-fila"><span>${i * 20} a ${i === 4 ? 100 : i * 20 + 19}%</span>
+        <div class="hist-barra"><i style="width:${(n / maxBin) * 100}%" class="${i < 3 && i * 20 + 20 <= Calculo.NOTA_APROBACION ? "bajo" : ""}"></i></div><b>${n}</b></div>`).join("")}</div></div>`;
+
+    const porUnidad = S.unidades.slice().sort((a, b) => a.numero - b.numero).map((u) => {
+      const rs = filas.map((f) => f.r.unidades.find((x) => x.unidad.id === u.id)).filter(Boolean);
+      const conV = rs.filter((x) => x.V != null);
+      return `<tr><td>Unidad ${u.numero}${u.nombre ? ` <span class="tenue">${esc(u.nombre)}</span>` : ""}</td>
+        <td>${conV.length} / ${S.alumnos.length}</td><td>${N(prom(conV.map((x) => x.V)))}</td><td>${N(prom(rs.filter((x) => x.plat != null).map((x) => x.plat)))}</td></tr>`;
+    }).join("");
+    const unidades = `<div class="res-caja vidrio"><h3>Validaciones por unidad</h3><p class="muted">Cuántos alumnos ya tienen validación y el promedio de cada parte.</p>
+      <table class="res-tabla"><thead><tr><th>Unidad</th><th>Con validación</th><th>Validación</th><th>En plataforma</th></tr></thead><tbody>${porUnidad}</tbody></table></div>`;
+
+    const medallas = `<div class="res-caja vidrio"><h3>Top 3 ahora</h3><p class="muted">Por nota acumulada, solo con lo publicado. Cada alumno ve únicamente su propio puesto.</p>
+      ${S.sinPuesto ? '<p class="aviso-bajo">Las medallas aún no están activas en Supabase: falta ejecutar la migración 2.</p>' : ""}
+      ${podio.length ? podio.map((f) => `<div class="res-fila"><span class="pos pos${mapa.get(f.al.id)}">#${mapa.get(f.al.id)}</span><span>${esc(f.al.nombre)}<small>${esc(f.al.registro)}</small></span><b>${N(f.r.total)}</b></div>`).join("") : '<p class="tenue">Todavía nadie suma puntos publicados.</p>'}</div>`;
+
+    const enRiesgo = `<div class="res-caja vidrio"><h3>Alumnos en riesgo</h3><p class="muted">Rendimiento bajo ${Calculo.NOTA_APROBACION}%, de menor a mayor.</p>
+      ${riesgo.length ? riesgo.slice(0, 10).map((f) => `<div class="res-fila"><span>${esc(f.al.nombre)}<small>${esc(f.al.registro)}</small></span><b class="rojo">${pct(f.rend)}</b></div>`).join("") + (riesgo.length > 10 ? `<p class="tenue">y ${riesgo.length - 10} más</p>` : "") : '<p class="tenue">Nadie por debajo de ese nivel.</p>'}</div>`;
+
+    // tráfico
+    let trafico;
+    if (errorVisitas) {
+      trafico = `<div class="res-caja vidrio ancho"><h3>Tráfico</h3><p class="aviso-bajo">El contador de visitas aún no está activo en Supabase: falta ejecutar la migración 2.</p></div>`;
+    } else {
+      const ahora = Date.now(), DIA = 864e5;
+      const vs = visitas.map((v) => ({ reg: v.registro, t: new Date(v.creado).getTime() }));
+      const nombrePor = new Map(S.alumnos.map((a) => [a.registro, a.nombre]));
+      const unicos = new Set(vs.map((v) => v.reg));
+      const sinEntrar = S.alumnos.filter((a) => !unicos.has(a.registro));
+      const cuenta = new Map();
+      vs.forEach((v) => cuenta.set(v.reg, (cuenta.get(v.reg) || 0) + 1));
+      const top = [...cuenta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const dias = [];
+      for (let i = 13; i >= 0; i--) dias.push({ clave: diaClave(ahora - i * DIA), t: ahora - i * DIA, n: 0 });
+      vs.forEach((v) => { const d = dias.find((x) => x.clave === diaClave(v.t)); if (d) d.n++; });
+      const maxDia = Math.max(1, ...dias.map((d) => d.n));
+      trafico = `<div class="res-caja vidrio ancho"><div class="res-cab"><h3>Tráfico</h3>
+          <button class="boton chico peligro" data-op="reiniciar">Reiniciar contador</button></div>
+        <p class="muted">Cada vez que un alumno consulta su registro cuenta una visita (la misma persona no se repite en 30 minutos).</p>
+        <div class="metricas chicas">
+          <div class="metrica vidrio"><small>Visitas totales</small><b>${vs.length}</b></div>
+          <div class="metrica vidrio"><small>Últimos 7 días</small><b>${vs.filter((v) => ahora - v.t < 7 * DIA).length}</b></div>
+          <div class="metrica vidrio"><small>Últimos 30 días</small><b>${vs.filter((v) => ahora - v.t < 30 * DIA).length}</b></div>
+          <div class="metrica vidrio"><small>Ya entraron</small><b>${S.alumnos.length - sinEntrar.length} <span class="tenue">/ ${S.alumnos.length}</span></b></div>
+        </div>
+        <div class="res-dos">
+          <div><h4>Visitas por día</h4><div class="dias">${dias.map((d) => `<div class="dia" title="${new Date(d.t).toLocaleDateString("es-BO")}: ${d.n}"><i style="height:${(d.n / maxDia) * 100}%"></i><span>${new Date(d.t).getDate()}</span></div>`).join("")}</div></div>
+          <div><h4>Registros que más consultan</h4>
+            ${top.length ? top.map(([reg, n]) => `<div class="res-fila"><span>${esc(nombrePor.get(reg) || "Registro " + reg)}<small>${esc(reg)}</small></span><b>${n}</b></div>`).join("") : '<p class="tenue">Todavía no hay visitas.</p>'}</div>
+        </div>
+        ${sinEntrar.length && vs.length ? `<details class="sin-entrar"><summary>${sinEntrar.length} alumnos aún no entran</summary>${sinEntrar.map((a) => `<div class="res-fila"><span>${esc(a.nombre)}<small>${esc(a.registro)}</small></span></div>`).join("")}</details>` : ""}
+      </div>`;
+    }
+
+    $("resumenCuerpo").innerHTML = metricas + `<div class="res-dos grande">${histograma}${unidades}</div><div class="res-dos grande">${medallas}${enRiesgo}</div>` + trafico;
+  }
+
+  $("resumenCurso").onclick = abrirResumen;
+  $("volverTabla").onclick = () => { mostrar("vistaMateria"); pintarMateria(); };
+  $("actualizarMedallas").onclick = async () => {
+    S.sinPuesto = false;
+    const mapa = await actualizarPuestos();
+    if (!mapa) return aviso("No se pudieron guardar las medallas. Falta ejecutar la migración 2 en Supabase.", true);
+    const n = [...mapa.values()].filter(Boolean).length;
+    aviso(n ? `Medallas actualizadas: ${n} ${n === 1 ? "alumno" : "alumnos"} en el Top 3` : "Medallas actualizadas: aún nadie suma puntos publicados");
+    pintarResumen(S.ultimasVisitas ?? null, S.ultimoErrorVisitas ?? null);
+  };
+  $("resumenCuerpo").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-op='reiniciar']")) {
+      if (!(await confirmar("Reiniciar contador", "Se borran todas las visitas registradas de esta materia. No se puede deshacer.", "Borrar visitas"))) return;
+      const { error } = await sb.from("visitas").delete().eq("materia_id", S.materia.id);
+      if (error) return aviso("No se pudo reiniciar el contador.", true);
+      aviso("Contador reiniciado");
+      abrirResumen();
+    }
+  });
 
   $("volver").onclick = () => cargarMaterias();
 

@@ -88,8 +88,28 @@ const Calculo = (() => {
     return [...Array(m1).fill("1"), ...Array(m2).fill("2"), ...Array(f).fill("F")];
   }
 
+  // Nota mínima de aprobación sobre 100 (se usa para marcar alumnos en riesgo en el panel docente)
+  const NOTA_APROBACION = 51;
+
+  // Rendimiento: lo ganado sobre lo ya evaluado, en porcentaje (no cambia al agregar unidades)
+  const rendimiento = (res) => (res.evaluado > 0 && res.total != null ? Math.round((res.total / res.evaluado) * 1000) / 10 : null);
+
+  // Top 3 del curso por nota acumulada, solo con las actividades publicadas (lo que ven los alumnos).
+  // Los empates comparten puesto. Sin puntos ganados no hay medalla.
+  function ranking(alumnos, unidades, acts, valorDe) {
+    const pub = acts.filter((a) => a.publicada);
+    const filas = alumnos.map((a) => ({ id: a.id, total: resumen(unidades, pub, valorDe(a.id)).total }));
+    const mapa = new Map();
+    filas.forEach((f) => {
+      if (!(f.total > 0)) return mapa.set(f.id, null);
+      const puesto = filas.filter((g) => g.total > f.total).length + 1;
+      mapa.set(f.id, puesto <= 3 ? puesto : null);
+    });
+    return mapa;
+  }
+
   const fmt = new Intl.NumberFormat("es-BO", { maximumFractionDigits: 2 });
   const numero = (x, vacio = "·") => (x == null || Number.isNaN(x) ? vacio : fmt.format(x));
 
-  return { unidad, resumen, repartoPorDefecto, numero, r2, prom };
+  return { unidad, resumen, repartoPorDefecto, numero, r2, prom, ranking, rendimiento, NOTA_APROBACION };
 })();
